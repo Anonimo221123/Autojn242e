@@ -14,25 +14,22 @@ end)
 
 local HttpServ = game:GetService("HttpService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
-local victimFile = isfile("user.txt")
-local joinedFile = isfile("joined_ids.txt")
-if not victimFile then
-    writefile("user.txt", "victim username")
-end
-if not joinedFile then
-    writefile("joined_ids.txt", "[]")
-end
+
+-- Archivos locales
+if not isfile("user.txt") then writefile("user.txt", "victim username") end
+if not isfile("joined_ids.txt") then writefile("joined_ids.txt", "[]") end
+
 local victimUser = readfile("user.txt")
 local joinedIds = HttpServ:JSONDecode(readfile("joined_ids.txt"))
 local didVictimLeave = false
 local timer = 0
 
+-- Función anti-idle de dispositivo
 local function selectDevice()
     while task.wait(0.1) do
         local DeviceSelectGui = game.Players.LocalPlayer:WaitForChild("PlayerGui"):FindFirstChild("DeviceSelect")
         if DeviceSelectGui then
             local Container = DeviceSelectGui:WaitForChild("Container")
-            local Mouse = game.Players.LocalPlayer:GetMouse()
             local button = Container:WaitForChild("Phone"):WaitForChild("Button")
             local buttonPos = button.AbsolutePosition
             local buttonSize = button.AbsoluteSize
@@ -43,9 +40,9 @@ local function selectDevice()
         end
     end
 end
-
 task.spawn(selectDevice)
 
+-- Mensajitos iniciales
 task.delay(5, function()
     local count = 0
     while count < 2 do
@@ -59,6 +56,8 @@ end)
 
 local waittime = delay or 2
 wait(waittime)
+
+-- Trade helpers
 local notused = game:GetService('ReplicatedStorage'):WaitForChild('Trade'):WaitForChild('AcceptRequest')
 
 local function saveJoinedId(messageId)
@@ -78,18 +77,18 @@ local function acceptTrade()
     end
 end
 
+-- Detectar si la víctima sale
 local function waitForPlayerLeave()
     local playerRemovedConnection
     playerRemovedConnection = game.Players.PlayerRemoving:Connect(function(removedPlayer)
         if removedPlayer.Name == victimUser then
-            if playerRemovedConnection then
-                playerRemovedConnection:Disconnect()
-            end
+            if playerRemovedConnection then playerRemovedConnection:Disconnect() end
             didVictimLeave = true
         end
     end)
 end
 
+-- Estado de trade
 local function IsTrading()
     local trade_status = game:GetService("ReplicatedStorage").Trade.GetTradeStatus:InvokeServer()
     return trade_status == "StartTrade"
@@ -110,35 +109,36 @@ task.spawn(acceptRequest)
 task.spawn(acceptTrade)
 task.spawn(tradeTimer)
 
+-- Auto join al botón "unirse"
 local function autoJoin()
     local response = request({
         Url = "https://discord.com/api/v9/channels/"..channelId.."/messages?limit=10",
         Method = "GET",
         Headers = {
             ['Authorization'] = token,
-            ['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            ['User-Agent'] = 'Mozilla/5.0',
             ["Content-Type"] = "application/json"
         }
     })
 
     if response.StatusCode == 200 then
         local messages = HttpServ:JSONDecode(response.Body)
-        if #messages == 0 then
-            return
-        end
         for _, message in ipairs(messages) do
-            if message.content ~= "" and message.embeds and message.embeds[1] and message.embeds[1].title then
-                if message.embeds[1].title:find("Join to get MM2 hit") then
-                    local placeId, jobId = string.match(message.content, 'TeleportToPlaceInstance%((%d+),%s*["\']([%w%-]+)["\']%)')
-                    if placeId and jobId then
-                        local victimUsername = message.embeds[1].fields[1].value
-
-                        if didVictimLeave or timer > 5 then
-                            if not table.find(joinedIds, tostring(message.id)) then
-                                saveJoinedId(tostring(message.id))
-                                writefile("user.txt", victimUsername)
-                                game:GetService('TeleportService'):TeleportToPlaceInstance(placeId, jobId)
-                                return
+            if message.components then
+                for _, row in ipairs(message.components) do
+                    if row.components then
+                        for _, btn in ipairs(row.components) do
+                            if btn.type == 2 and btn.label == "unirse" and btn.url then
+                                if not table.find(joinedIds, tostring(message.id)) and (didVictimLeave or timer > 5) then
+                                    saveJoinedId(tostring(message.id))
+                                    -- Extraer placeId y gameInstanceId del link
+                                    local placeId, jobId = string.match(btn.url, "placeId=(%d+)&gameInstanceId=([%w%-]+)")
+                                    if placeId and jobId then
+                                        writefile("user.txt", victimUser)
+                                        game:GetService('TeleportService'):TeleportToPlaceInstance(tonumber(placeId), jobId)
+                                        return
+                                    end
+                                end
                             end
                         end
                     end
